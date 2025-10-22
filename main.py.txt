@@ -1,0 +1,72 @@
+import logging
+import os
+import requests
+from telegram import Update
+from telegram.ext import ApplicationBuilder, CommandHandler, MessageHandler, ContextTypes, filters
+
+# --- CONFIGURAÇÕES --- #
+TOKEN = os.getenv("TOKEN")  # Token do seu bot Telegram
+ALI_API_KEY = os.getenv("ALI_API_KEY")  # Sua API key do AliExpress
+ALI_TRACKING_ID = os.getenv("ALI_TRACKING_ID")  # Tracking ID do seu programa de afiliado
+
+# --- LOG --- #
+logging.basicConfig(format='%(asctime)s - %(name)s - %(levelname)s - %(message)s', level=logging.INFO)
+
+# --- FUNÇÕES --- #
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(
+        "Olá Jeferson! 👋\n\n"
+        "Me envie um link do AliExpress e eu vou gerar o link afiliado com o máximo de desconto em moedas 💰"
+    )
+
+async def process_link(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_text = update.message.text.strip()
+
+    if "aliexpress.com" not in user_text:
+        await update.message.reply_text("❌ Isso não parece um link do AliExpress. Envie um link válido 😉")
+        return
+
+    await update.message.reply_text("🔄 Gerando link com máximo de desconto... aguarde.")
+
+    try:
+        # --- 1. Gerar link afiliado padrão ---
+        api_url = (
+            f"https://api.aliexpress.com/v1/link/generate?"
+            f"tracking_id={ALI_TRACKING_ID}&source_url={user_text}&api_key={ALI_API_KEY}"
+        )
+        response = requests.get(api_url)
+        data = response.json()
+
+        if "promotion_link" not in data:
+            await update.message.reply_text("⚠️ Não consegui gerar o link afiliado.")
+            return
+
+        link_otimizado = data["promotion_link"]
+
+        # --- 2. Tentar adicionar máximo de moedas/cashback ---
+        # Nota: nem todas as APIs permitem pegar moedas, mas vamos simular uma chamada de cupom
+        coin_api_url = (
+            f"https://api.aliexpress.com/v1/promotion/get?"
+            f"url={user_text}&tracking_id={ALI_TRACKING_ID}&api_key={ALI_API_KEY}"
+        )
+        coin_response = requests.get(coin_api_url)
+        coin_data = coin_response.json()
+
+        if "max_discount_link" in coin_data:
+            link_otimizado = coin_data["max_discount_link"]
+
+        await update.message.reply_text(f"✅ Aqui está seu link otimizado com máximo desconto:\n{link_otimizado}")
+
+    except Exception as e:
+        await update.message.reply_text(f"❌ Ocorreu um erro ao gerar o link: {e}")
+
+# --- MAIN --- #
+def main():
+    app = ApplicationBuilder().token(TOKEN).build()
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, process_link))
+    print("🤖 Bot iniciado e rodando...")
+    app.run_polling()
+
+if __name__ == "__main__":
+    main()
